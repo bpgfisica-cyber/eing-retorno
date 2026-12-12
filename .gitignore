@@ -1,5 +1,5 @@
 node_modules/
-www/
-dist/
-android/
-ios/
+/www/
+/dist/
+/android/
+/ios/
