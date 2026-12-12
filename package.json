@@ -1,0 +1,42 @@
+{
+  "name": "wing-retorno",
+  "version": "1.0.0",
+  "description": "Mixer pessoal de retorno (in-ear) para Behringer WING — Android, iOS, Windows, macOS. Conexão direta pela rede local, sem servidor.",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "private": true,
+  "author": "WING Retorno",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "test": "node --test test/engine.test.mjs",
+    "preview": "npm run build && node scripts/preview.mjs",
+    "desktop": "npm run build && electron .",
+    "android": "npm run build && npx cap sync android && npx cap open android",
+    "ios": "npm run build && npx cap sync ios && npx cap open ios",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/core": "^7.4.0",
+    "@capacitor/ios": "^7.4.0",
+    "wing-udp": "file:./plugins/wing-udp"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.4.0",
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.wingretorno.app",
+    "productName": "WING Retorno",
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "files": ["electron/**/*", "www/**/*", "package.json", "!node_modules/**/*"],
+    "win": { "target": "nsis", "icon": "assets/icon-only.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "target": "dmg", "category": "public.app-category.music", "icon": "assets/icon-only.png" },
+    "linux": { "target": "AppImage", "category": "Audio" }
+  }
+}

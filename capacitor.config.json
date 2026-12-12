@@ -1,0 +1,8 @@
+{
+  "appId": "com.wingretorno.app",
+  "appName": "WING Retorno",
+  "webDir": "www",
+  "backgroundColor": "#08090b",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never", "backgroundColor": "#08090b" }
+}

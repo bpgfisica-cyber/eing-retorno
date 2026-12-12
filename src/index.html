@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#08090b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Retorno">
+  <title>WING Retorno</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="top">
+    <span class="link" id="link"><i></i><b id="linkText">Conectando…</b></span>
+    <button class="bus-chip" id="busChip" aria-label="Trocar de bus">—</button>
+    <span class="spacer"></span>
+    <span class="wake" id="wake" title="Tela sempre acesa">☀</span>
+    <button class="tool" id="fineBtn" aria-pressed="false">FINE</button>
+    <button class="tool" id="presetBtn">CENAS</button>
+    <button class="tool icon" id="lockBtn" aria-label="Travar aparelho">🔓</button>
+  </header>
+
+  <!-- Tela de conexão / escolha do auxiliar -->
+  <section id="connect" class="screen">
+    <div class="status-card" id="statusCard"></div>
+    <h2 id="busTitle">Escolha o seu retorno</h2>
+    <div class="bus-grid" id="busGrid"></div>
+    <h2>Console</h2>
+    <div class="admin">
+      <div class="admin-body">
+        <p class="note" id="noNet" hidden>Você está no navegador comum, que não acessa a rede da mesa. Instale o app no aparelho ou teste com o simulador.</p>
+        <button class="btn primary" id="discoverBtn">Procurar WING na rede</button>
+        <ul id="consoleList" class="console-list"></ul>
+        <div class="row">
+          <input id="ipInput" inputmode="decimal" placeholder="IP manual ex.: 192.168.1.102">
+          <button class="btn" id="ipBtn">Conectar</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="simBtn">Modo simulador (sem mesa)</button>
+          <button class="btn danger" id="disconnectBtn" hidden>Desconectar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mesa de retorno -->
+  <section id="mixer" class="screen" hidden>
+    <nav class="tabs" id="tabs"></nav>
+    <main class="desk">
+      <div class="strips" id="strips"></div>
+      <aside class="master" id="master"></aside>
+    </main>
+  </section>
+
+  <div class="banner" id="banner" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="modal-wrap" id="modal" hidden><div class="modal" id="modalBox"></div></div>
+
+  <script src="./app.js" type="module"></script>
+</body>
+</html>

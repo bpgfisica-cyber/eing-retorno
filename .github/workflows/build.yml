@@ -1,0 +1,108 @@
+# Gera os instaladores na nuvem do GitHub (não precisa de computador).
+# A cada envio para a branch main (ou pelo botão "Run workflow"):
+#   • Android  → APK pronto para instalar
+#   • Windows  → instalador .exe
+#   • macOS    → .dmg
+#   • iOS      → compila para conferir (instalar no iPhone exige conta Apple; veja o README)
+# No fim, tudo é publicado na página "Releases" do repositório, com link direto de download.
+name: Build apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx cap add android
+      - name: Ícones e splash
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#08090b' --splashBackgroundColor '#08090b'
+        continue-on-error: true
+      - run: npx cap sync android
+      - run: node scripts/patch-native.mjs android
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk WING-Retorno-Android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: WING-Retorno-Android.apk }
+
+  desktop:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: dist:win
+            pattern: dist/*.exe
+            name: windows
+          - os: macos-latest
+            cmd: dist:mac
+            pattern: dist/*.dmg
+            name: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run ${{ matrix.cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: '${{ matrix.pattern }}' }
+
+  ios-check:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx cap add ios
+      - run: npx cap sync ios
+      - run: node scripts/patch-native.mjs ios
+      - name: Compilar para o simulador (confere o código nativo)
+        working-directory: ios/App
+        run: xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -n 40
+
+  release:
+    needs: [android, desktop]
+    if: always() && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: WING Retorno 1.0.${{ github.run_number }}
+          body: |
+            **Android:** baixe `WING-Retorno-Android.apk` e toque para instalar (permita "instalar apps desconhecidos").
+            **Windows:** baixe o `.exe`. **Mac:** baixe o `.dmg` (clique com o botão direito → Abrir, na 1ª vez).
+          files: out/*

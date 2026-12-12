@@ -1,0 +1,13 @@
+{
+  "name": "wing-udp",
+  "version": "1.0.0",
+  "description": "Plugin Capacitor mínimo de UDP (envio, recepção, broadcast) + tela acesa, para o WING Retorno",
+  "main": "index.js",
+  "license": "MIT",
+  "files": ["index.js", "android/", "ios/", "WingUdp.podspec"],
+  "capacitor": {
+    "ios": { "src": "ios" },
+    "android": { "src": "android" }
+  },
+  "peerDependencies": { "@capacitor/core": ">=7.0.0" }
+}
