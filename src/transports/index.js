@@ -11,6 +11,13 @@ export function platform() {
 
 /** Transporte de rede real, ou null no navegador comum (que não acessa UDP). */
 export function realTransport() {
+  try { return pickTransport(); } catch (e) {
+    console.error(e);
+    window.__wingStartupError = `Rede nativa indisponível: ${e.message || e}`;
+    return null;
+  }
+}
+function pickTransport() {
   const p = platform();
   if (p === 'desktop') return electronTransport();
   if (p === 'android' || p === 'ios') return capacitorTransport();
@@ -36,7 +43,24 @@ export async function keepAwake(on = true) {
 export const isAwake = () => platform() !== 'browser' || !!wakeLock;
 
 let udp = null;
+/**
+ * Acesso ao plugin nativo WingUdp. Sem bundler, o @capacitor/core não é carregado,
+ * então window.Capacitor.registerPlugin pode não existir: nesse caso usamos direto
+ * as funções da ponte nativa (nativePromise / addListener).
+ */
 export function nativeUdp() {
-  if (!udp) udp = window.Capacitor.registerPlugin('WingUdp');
+  if (udp) return udp;
+  const C = window.Capacitor;
+  if (typeof C.registerPlugin === 'function') {
+    udp = C.registerPlugin('WingUdp');
+  } else {
+    udp = new Proxy({}, {
+      get: (_t, method) => {
+        if (method === 'then') return undefined;
+        if (method === 'addListener') return (eventName, cb) => Promise.resolve(C.addListener('WingUdp', eventName, cb));
+        return (options = {}) => C.nativePromise('WingUdp', String(method), options);
+      },
+    });
+  }
   return udp;
 }

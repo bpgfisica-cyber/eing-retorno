@@ -3,6 +3,15 @@
 import { Engine } from './core/engine.js';
 import { realTransport, simTransport, keepAwake, isAwake, platform } from './transports/index.js';
 
+// Qualquer erro inesperado aparece na tela (em vez de o app "congelar" em silêncio).
+function showFatal(msg) {
+  const b = document.getElementById('banner');
+  if (!b) return;
+  b.hidden = false; b.className = 'banner bad'; b.textContent = `Erro: ${msg}`;
+}
+window.addEventListener('error', (e) => showFatal(e.message || 'desconhecido'));
+window.addEventListener('unhandledrejection', (e) => showFatal(e.reason?.message || String(e.reason)));
+
 // ---------------------------------------------------------------- utilidades
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -667,6 +676,7 @@ document.body.dataset.platform = platform();
 showView('connect');
 renderLock();
 engine.post({ t: 'hello', lockBus: S.lock.bus, lockHash: S.lock.hash });
+if (window.__wingStartupError) toast(window.__wingStartupError);
 // No navegador comum (sem acesso à rede da mesa) abre direto no simulador, como demonstração.
 if (platform() === 'browser' && !LS.get('lastConsole', null)) send({ t: 'connect', sim: true });
 wakeUp();

@@ -41,6 +41,8 @@ jobs:
         continue-on-error: true
       - run: npx cap sync android
       - run: node scripts/patch-native.mjs android
+      - name: Assinatura fixa (permite atualizar o app por cima)
+        run: mkdir -p ~/.android && cp build-config/debug.keystore ~/.android/debug.keystore
       - name: Compilar APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
