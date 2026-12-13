@@ -122,6 +122,9 @@ function onMsg(m) {
     case 'consoles':
       renderConsoles(m.list);
       break;
+    case 'diag':
+      showDiag(m);
+      break;
     case 'err':
       toast(m.msg);
       break;
@@ -666,6 +669,35 @@ $('#lockBtn').onclick = onLockBtn;
 $('#discoverBtn').onclick = () => { send({ t: 'discover' }); $('#consoleList').replaceChildren(h('li', {}, h('span', {}, 'Procurando…'))); };
 $('#ipBtn').onclick = () => connectConsole($('#ipInput').value.trim());
 $('#simBtn').onclick = () => { send({ t: 'connect', sim: true }); };
+$('#diagBtn').onclick = () => {
+  const ip = $('#ipInput').value.trim();
+  toast(ip ? `Testando ${ip}… (3 s)` : 'Testando a rede… (3 s) — dica: digite o IP da mesa antes');
+  send({ t: 'diag', ip });
+};
+function showDiag(r) {
+  const nets = r.phoneNets.map((b) => b.replace(/\.255$/, '.x'));
+  let verdict;
+  if (r.transport !== 'ok') verdict = 'Este aparelho está sem acesso nativo à rede (rodando no navegador?). Use o app instalado.';
+  else if (r.error) verdict = `Erro ao abrir a rede do aparelho: ${r.error}`;
+  else if (r.osc.length) verdict = '✅ A mesa RESPONDEU pelo OSC. A rede está ok. Mande um print desta tela para ajustar o app se ainda não sincronizar.';
+  else if (r.discovery.length) verdict = '⚠️ A mesa respondeu na descoberta (porta 2222), mas NÃO no OSC (2223). Mande um print desta tela.';
+  else verdict = '❌ Nenhuma resposta da mesa. Quase sempre é rede: dados móveis ligados, rede de convidados, ou IP da mesa em outra faixa. Confira a linha "Rede do aparelho" abaixo e o IP da mesa (Setup → Network).';
+  const pre = (x) => x.split('.').slice(0, 3).join('.');
+  const mismatch = r.ip && nets.length && !nets.some((n) => pre(n) === pre(r.ip))
+    ? `⚠️ A mesa (${r.ip}) está numa faixa diferente do aparelho (${nets.join(', ')}). Os três primeiros números precisam ser iguais.` : null;
+  const line = (t) => h('div', { style: 'font:12px/1.4 ui-monospace,monospace;word-break:break-all;color:var(--dim)' }, t);
+  modal((close) => [
+    h('h3', {}, 'Diagnóstico de rede'),
+    h('p', { style: 'color:var(--text)' }, verdict),
+    mismatch ? h('p', { style: 'color:var(--me)' }, mismatch) : '',
+    h('p', {}, `IP testado: ${r.ip || '(nenhum — digite o IP da mesa)'}`),
+    h('p', {}, `Rede do aparelho: ${nets.join(', ') || 'desconhecida (Wi-Fi desligado?)'}`),
+    h('p', {}, `Respostas — descoberta: ${r.discovery.length} · OSC: ${r.osc.length} · outras: ${r.others.length}`),
+    ...r.discovery.map(line), ...r.osc.slice(0, 6).map(line), ...r.others.slice(0, 3).map(line),
+    h('details', {}, h('summary', {}, 'Enviado'), ...r.sent.map(line), line(`Total enviados: ${r.stats?.tx ?? 0} · recebidos: ${r.stats?.rx ?? 0} · último de: ${r.stats?.lastFrom ?? '—'}`)),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => close() }, 'Fechar')),
+  ]);
+}
 $('#disconnectBtn').onclick = async () => {
   if (await confirmBox('Desconectar', 'Desconectar deste aparelho da console?', 'Desconectar', true)) send({ t: 'disconnect' });
 };

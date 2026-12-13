@@ -164,3 +164,13 @@ test('reconexão automática quando a mesa some e volta', async () => {
   assert.ok(msgs.slice(n).some((m) => m.t === 'status' && m.link === 'online'));
   await e.disconnect();
 });
+
+test('diagnóstico de rede: mostra resposta da descoberta e do OSC', async () => {
+  const { e, wait } = harness(nodeTransport({ portMap: PORTS }));
+  e.real.broadcastAddresses = () => [];
+  e.post({ t: 'diag', ip: '127.0.0.1' });
+  const r = await wait((m) => m.t === 'diag', 5000);
+  assert.ok(r.discovery.some((x) => x.includes('WING-RACK-SIM')), JSON.stringify(r.discovery));
+  assert.ok(r.osc.some((x) => x.includes('/bus/1/name') && x.includes('BATERA')), JSON.stringify(r.osc));
+  await e.real.close();
+});

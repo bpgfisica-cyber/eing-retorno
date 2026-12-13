@@ -98,6 +98,8 @@ export class Engine {
     this.lastRx = 0;
     this.discovered = null;
     this.resyncing = false;
+    this.stats = { tx: 0, rx: 0, lastFrom: null };
+    this.diagCollect = null;
     this.onMessage = () => {};
     this.salt = storage.get('salt', null) || Math.random().toString(36).slice(2);
     storage.set('salt', this.salt);
@@ -190,6 +192,10 @@ export class Engine {
         void this.connect(target);
         return;
       }
+      case 'diag': {
+        void this.diagnose(String(m.ip || this.host || '').trim()).then((r) => this.out({ t: 'diag', ...r }));
+        return;
+      }
       case 'disconnect': {
         if (this.lock) throw new Error('Destrave o aparelho primeiro');
         this.storage.set('lastConsole', null);
@@ -235,7 +241,7 @@ export class Engine {
 
   // ------------------------------------------------------------------ rede
   raw(address, args = []) {
-    if (this.t && this.host) this.t.send(encodeMessage(address, args), this.host, OSC_PORT);
+    if (this.t && this.host) { this.stats.tx++; this.t.send(encodeMessage(address, args), this.host, OSC_PORT); }
   }
 
   setLink(s) {
@@ -270,7 +276,7 @@ export class Engine {
     this.setLink('connecting');
     this.storage.set('lastConsole', target);
     try {
-      await this.t.open((bytes, addr) => this.onPacket(bytes, addr));
+      await this.t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
     } catch (e) {
       this.out({ t: 'err', msg: `Falha ao abrir a rede: ${e.message || e}` });
       this.setLink('offline');
@@ -291,7 +297,10 @@ export class Engine {
     if (this.link !== 'online') this.raw(SUBSCRIBE);
   }
 
-  onPacket(bytes, addr) {
+  onPacket(bytes, addr, port) {
+    this.stats.rx++;
+    this.stats.lastFrom = `${addr}:${port ?? '?'}`;
+    if (this.diagCollect) this.diagCollect.push({ addr, port, bytes: bytes.slice(0, 512) });
     if (bytes[0] === 0x57 /* 'W' */) {
       const info = parseDiscovery(bytesText(bytes), addr);
       if (!info) return;
@@ -339,13 +348,54 @@ export class Engine {
     }
   }
 
+  /**
+   * Teste de rede: pergunta à mesa pela descoberta (2222) e pelo OSC (2223) e
+   * relata o que voltou, com o conteúdo bruto das primeiras respostas.
+   */
+  async diagnose(ip) {
+    const r = { ip, phoneNets: [], transport: this.real ? 'ok' : 'sem rede nativa', sent: [], discovery: [], osc: [], others: [], error: null };
+    if (!this.real) return r;
+    const t = this.real;
+    const wasOpen = this.t === t;
+    this.diagCollect = [];
+    try {
+      if (!wasOpen) await t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
+      r.phoneNets = t.broadcastAddresses?.() || [];
+      await t.setBroadcast?.(true);
+      const probe = textBytes('WING?');
+      const targets = [...new Set([ip, ...r.phoneNets, '255.255.255.255'].filter(Boolean))];
+      for (const dst of targets) { t.send(probe, dst, DISC_PORT); r.sent.push(`WING? → ${dst}:${DISC_PORT}`); }
+      if (/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+        for (const a of ['/bus/1/name', '/ch/1/name', '/?']) { t.send(encodeMessage(a), ip, OSC_PORT); r.sent.push(`${a} → ${ip}:${OSC_PORT}`); }
+      }
+      await new Promise((res) => setTimeout(res, 2500));
+    } catch (e) {
+      r.error = e.message || String(e);
+    } finally {
+      const got = this.diagCollect || [];
+      this.diagCollect = null;
+      if (!wasOpen && this.t !== t) { try { await t.close(); } catch { /* ignore */ } }
+      for (const g of got) {
+        const from = `${g.addr}:${g.port ?? '?'}`;
+        if (g.bytes[0] === 0x57) r.discovery.push(`${from} → ${bytesText(g.bytes).slice(0, 120)}`);
+        else if (g.bytes[0] === 0x2f /* '/' */ || g.bytes[0] === 0x23 /* '#' */) {
+          let text;
+          try { text = decodePacket(g.bytes).map((m) => `${m.address} ${m.args.map((a) => JSON.stringify(a.value)).join(' ')}`).join(' | '); } catch { text = '(OSC ilegível)'; }
+          r.osc.push(`${from} → ${text.slice(0, 160)}`);
+        } else r.others.push(`${from} → ${g.bytes.length} bytes`);
+      }
+    }
+    r.stats = { ...this.stats };
+    return r;
+  }
+
   async discover() {
     if (!this.real) return [];
     this.discovered = new Map();
     const t = this.real;
     const wasOpen = this.t === t;
     try {
-      if (!wasOpen) await t.open((bytes, addr) => this.onPacket(bytes, addr));
+      if (!wasOpen) await t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
       await t.setBroadcast?.(true);
       const probe = textBytes('WING?');
       const targets = ['255.255.255.255', ...(t.broadcastAddresses?.() || [])];
