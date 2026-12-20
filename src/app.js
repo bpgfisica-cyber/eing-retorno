@@ -206,8 +206,8 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
     cap.style.bottom = `calc(${p} * (100% - 34px))`;
     readout.textContent = display(get());
   };
-  // O fader só "pega" depois de um movimento VERTICAL. Arrastar para o lado rola a lista de canais
-  // (touch-action: pan-x no CSS), e se a rolagem começar o fader volta ao valor original.
+  // O fader só "pega" com movimento claramente VERTICAL. Gesto lateral ou diagonal é rolagem
+  // (feita pelo próprio app, ver setupStripScroll) e tem prioridade.
   el.addEventListener('pointerdown', (e) => {
     if (drag) return;
     wakeUp();
@@ -224,9 +224,9 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
   el.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.active) {
+      if (G.mode === 'scroll') { drag = null; return; }
       const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
-      if (dy > 6 && dy > dx) activate(e);
-      else if (dx > 10) { drag = null; return; } // gesto lateral: é rolagem
+      if (!G.mode && dy > 10 && dy > dx * 1.4) { G.mode = 'fader'; activate(e); }
       else return;
     }
     // Movimento RELATIVO: tocar no fader nunca faz o volume pular.
@@ -247,7 +247,8 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
   };
   el.addEventListener('pointerup', (e) => end(e));
   el.addEventListener('pointercancel', (e) => end(e, true));
-  el.addEventListener('lostpointercapture', (e) => end(e));
+  // só a perda de captura do PRÓPRIO fader encerra (a do elemento interno tocado sobe até aqui)
+  el.addEventListener('lostpointercapture', (e) => { if (e.target === el) end(e); });
   return { el, readout, render, meterLv };
 }
 
@@ -282,6 +283,62 @@ function makePan(id) {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   return { el, render };
+}
+
+// ---------------------------------------------------------------- rolagem lateral (feita pelo app)
+// Um gesto por vez: quem "reivindicar" primeiro (fader = vertical, rolagem = lateral/diagonal) fica com ele.
+const G = { id: null, mode: null };
+function setupStripScroll(box) {
+  let st = null; // { id, x0, y0, s0, lastX, lastT, v }
+  let inertia = 0;
+  let suppressClickUntil = 0;
+  const stopInertia = () => { cancelAnimationFrame(inertia); inertia = 0; };
+  box.addEventListener('pointerdown', (e) => {
+    stopInertia();
+    G.id = e.pointerId;
+    G.mode = e.target.closest('.pan') ? 'pan' : null; // o PAN é horizontal: não rola
+    st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, s0: box.scrollLeft, lastX: e.clientX, lastT: performance.now(), v: 0 };
+  }, true);
+  box.addEventListener('pointermove', (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+    if (!G.mode) {
+      // diagonal conta como rolagem (polegar faz arco)
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 0.7) {
+        G.mode = 'scroll';
+        st.x0 = e.clientX; st.s0 = box.scrollLeft;
+        try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      } else return;
+    }
+    if (G.mode !== 'scroll') return;
+    box.scrollLeft = st.s0 - (e.clientX - st.x0);
+    const now = performance.now();
+    const dt = Math.max(1, now - st.lastT);
+    st.v = 0.8 * ((st.lastX - e.clientX) / dt) + 0.2 * st.v; // px/ms
+    st.lastX = e.clientX; st.lastT = now;
+  });
+  const end = (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const wasScroll = G.mode === 'scroll';
+    let v = performance.now() - st.lastT > 80 ? 0 : st.v;
+    st = null;
+    G.mode = null; G.id = null;
+    if (!wasScroll) return;
+    suppressClickUntil = performance.now() + 350; // soltar depois de rolar não aperta botão
+    let last = performance.now();
+    const step = (t) => {
+      const dt = t - last; last = t;
+      box.scrollLeft += v * dt;
+      v *= Math.pow(0.94, dt / 16);
+      if (Math.abs(v) > 0.02) inertia = requestAnimationFrame(step); else inertia = 0;
+    };
+    if (Math.abs(v) > 0.05) inertia = requestAnimationFrame(step);
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('click', (e) => {
+    if (performance.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
 }
 
 // ---------------------------------------------------------------- strips
@@ -766,6 +823,7 @@ function pageStrips(dir) {
   box.scrollBy({ left: dir * Math.max(stripW, box.clientWidth - stripW * 1.5), behavior: 'smooth' });
 }
 $('#pgL').onclick = () => pageStrips(-1);
+setupStripScroll($('#strips'));
 $('#pgR').onclick = () => pageStrips(1);
 $('#lockBtn').onclick = onLockBtn;
 $('#discoverBtn').onclick = () => { send({ t: 'discover' }); $('#consoleList').replaceChildren(h('li', {}, h('span', {}, 'Procurando…'))); };

@@ -118,7 +118,7 @@ input { font: inherit; }
 .desk { flex: 1; min-height: 0; display: flex; padding-bottom: var(--safe-b); }
 .strips {
   flex: 1; min-width: 0; display: flex; gap: 4px; padding: 6px; overflow-x: auto; overflow-y: hidden;
-  touch-action: pan-x; scrollbar-width: thin; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  touch-action: none; scrollbar-width: thin; overscroll-behavior-x: contain;
 }
 .empty { margin: auto; color: var(--dim); text-align: center; padding: 20px; font-size: 13px; }
 
@@ -130,7 +130,7 @@ input { font: inherit; }
 .strip.grp-master { border-color: var(--me); background: #17140c; }
 .strip.off .fader .fill { background: #3a3f4a; }
 .strip.off .head .nm { color: var(--dim); text-decoration: line-through; }
-.head { position: relative; padding: 9px 4px 4px; text-align: center; border-top: 5px solid var(--c, #555); touch-action: pan-x; }
+.head { position: relative; padding: 9px 4px 4px; text-align: center; border-top: 5px solid var(--c, #555); touch-action: none; }
 .head .num { font-size: 9px; color: var(--dim); font-weight: 700; }
 .head .nm { font-size: 12px; font-weight: 800; line-height: 1.1; min-height: 2.2em; display: flex; align-items: center; justify-content: center; word-break: break-word; }
 .head .star { position: absolute; top: 0; right: 0; width: 26px; height: 24px; font-size: 13px; color: #555; }
@@ -148,7 +148,7 @@ input { font: inherit; }
 .pan .lbl { position: absolute; inset: 0; z-index: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--dim); pointer-events: none; }
 
 /* fader */
-.fader { position: relative; flex: 1; min-height: 120px; margin: 2px 8px 0; touch-action: pan-x; cursor: ns-resize; }
+.fader { position: relative; flex: 1; min-height: 120px; margin: 2px 8px 0; touch-action: none; cursor: ns-resize; }
 .fader .track { position: absolute; left: 50%; top: 17px; bottom: 17px; width: 8px; margin-left: -4px; border-radius: 4px; background: #050608; border: 1px solid #262a33; overflow: hidden; }
 .fader .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, color-mix(in srgb, var(--c, var(--on)) 45%, #000), var(--c, var(--on))); }
 .fader .ticks { position: absolute; inset: 17px 0; pointer-events: none; }
