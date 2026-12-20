@@ -141,6 +141,8 @@ export class Engine {
     this.resyncing = false;
     this.stats = { tx: 0, rx: 0, lastFrom: null };
     this.udpPort = pickUdpPort();
+    // Medidores reais (beta): desligados por padrão para a conexão ficar idêntica à que já funcionava.
+    this.realMeters = !!storage.get('realMeters', false);
     this.meterState = null; // null | 'connecting' | 'on'
     this.meterTimer = null;
     this.meterLastTry = 0;
@@ -156,7 +158,7 @@ export class Engine {
   // ------------------------------------------------------------------ saída para a UI
   out(m) { try { this.onMessage(m); } catch (e) { console.error(e); } }
   status() {
-    this.out({ t: 'status', link: this.link, mock: this.mock, console: this.info, hasNetwork: this.hasNetwork, host: this.host });
+    this.out({ t: 'status', link: this.link, mock: this.mock, console: this.info, hasNetwork: this.hasNetwork, host: this.host, realMeters: this.realMeters });
   }
   emitOp(op) {
     if (!op) return;
@@ -236,6 +238,14 @@ export class Engine {
         const target = m.sim ? 'sim' : String(m.ip || '').trim();
         if (target !== 'sim' && !/^(\d{1,3}\.){3}\d{1,3}$/.test(target)) throw new Error('IP inválido');
         void this.connect(target);
+        return;
+      }
+      case 'realMeters': {
+        this.realMeters = !!m.on;
+        this.storage.set('realMeters', this.realMeters);
+        this.status();
+        // reabre a conexão para aplicar (porta UDP fixa + TCP só quando ligado)
+        if (this.host && !this.mock && this.t) void this.connect(this.host);
         return;
       }
       case 'diag': {
@@ -343,6 +353,8 @@ export class Engine {
   /** Abre o UDP real numa porta conhecida (tenta outras se estiver ocupada). */
   async openReal() {
     const h = (bytes, addr, port) => this.onPacket(bytes, addr, port);
+    if (!this.realMeters) { this.udpPort = 0; await this.real.open(h, { port: 0 }); return; }
+    if (!this.udpPort) this.udpPort = pickUdpPort();
     for (let i = 0; i < 3; i++) {
       try { await this.real.open(h, { port: this.udpPort }); return; } catch { this.udpPort = pickUdpPort(); }
     }
@@ -353,7 +365,7 @@ export class Engine {
   // ---------------- medidores reais (protocolo nativo, TCP 2222 canal 3)
   async startMeters() {
     const t = this.t;
-    if (this.mock || !t?.tcpConnect || this.meterState || !this.udpPort) return;
+    if (!this.realMeters || this.mock || !t?.tcpConnect || this.meterState || !this.udpPort) return;
     this.meterState = 'connecting';
     this.meterLastTry = Date.now();
     try {

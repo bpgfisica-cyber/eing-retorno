@@ -189,7 +189,8 @@ test('medidores reais: pede pelo TCP 2222 (canal 3) e lê o pacote UDP', async (
   const server = net.createServer((c) => c.on('data', (d) => got.push(...d)));
   await new Promise((r) => server.listen(PORTS[2222], '127.0.0.1', r));
 
-  const { e, wait } = harness(nodeTransport({ portMap: PORTS }));
+  const st = memStorage(); st.set('realMeters', true);
+  const { e, wait } = harness(nodeTransport({ portMap: PORTS }), st);
   e.post({ t: 'hello' });
   e.post({ t: 'connect', ip: '127.0.0.1' });
   await wait((m) => m.t === 'status' && m.link === 'online');
@@ -212,6 +213,22 @@ test('medidores reais: pede pelo TCP 2222 (canal 3) e lê o pacote UDP', async (
   const m = await wait((x) => x.t === 'm' && x.ch && x.ch['ch.1'] === -12);
   assert.equal(m.l, -6); assert.equal(m.r, -7);
   u.close();
+  await e.disconnect();
+  server.close();
+});
+
+test('padrão (medidores reais desligados): porta UDP livre e nenhuma conexão TCP', async () => {
+  const net = await import('node:net');
+  let tcpHits = 0;
+  const server = net.createServer((c) => { tcpHits++; c.destroy(); });
+  await new Promise((r) => server.listen(PORTS[2222], '127.0.0.1', r));
+  const { e, wait } = harness(nodeTransport({ portMap: PORTS }));
+  e.post({ t: 'hello' });
+  e.post({ t: 'connect', ip: '127.0.0.1' });
+  await wait((m) => m.t === 'status' && m.link === 'online');
+  await sleep(300);
+  assert.equal(e.udpPort, 0);
+  assert.equal(tcpHits, 0);
   await e.disconnect();
   server.close();
 });

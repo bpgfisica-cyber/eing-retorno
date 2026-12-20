@@ -104,7 +104,7 @@ function queue(key, obj) {
 function onMsg(m) {
   switch (m.t) {
     case 'status':
-      Object.assign(S, { link: m.link, mock: m.mock, console: m.console, hasNetwork: m.hasNetwork, host: m.host });
+      Object.assign(S, { link: m.link, mock: m.mock, console: m.console, hasNetwork: m.hasNetwork, host: m.host, realMeters: !!m.realMeters });
       if (m.link === 'idle') { S.bus = null; S.master = null; if (S.view === 'mixer' && !S.lock.bus) showView('connect'); }
       // Ao reconectar, volta direto para o último retorno usado neste aparelho.
       if (m.link === 'online' && !S.bus && !S.lock.bus && LS.get('lastBus', null)) send({ t: 'select', bus: LS.get('lastBus') });
@@ -532,6 +532,7 @@ function renderConnect() {
   $('#noNet').hidden = S.hasNetwork !== false;
   $('#discoverBtn').disabled = $('#ipBtn').disabled = S.hasNetwork === false;
   $('#disconnectBtn').hidden = S.link === 'idle';
+  $('#realMetersChk').checked = !!S.realMeters;
   // Preenche o IP da última mesa só UMA vez (não reescreve enquanto a pessoa digita).
   if (!ipPrefilled && S.host && !S.mock && !$('#ipInput').value) { $('#ipInput').value = S.host; ipPrefilled = true; }
 }
@@ -748,6 +749,10 @@ $('#lockBtn').onclick = onLockBtn;
 $('#discoverBtn').onclick = () => { send({ t: 'discover' }); $('#consoleList').replaceChildren(h('li', {}, h('span', {}, 'Procurando…'))); };
 $('#ipBtn').onclick = () => connectConsole($('#ipInput').value.trim());
 $('#simBtn').onclick = () => { send({ t: 'connect', sim: true }); };
+$('#realMetersChk').onchange = (e) => {
+  send({ t: 'realMeters', on: e.target.checked });
+  toast(e.target.checked ? 'Medidores reais ligados (beta). Se a conexão falhar, desligue aqui.' : 'Medidores reais desligados.');
+};
 $('#diagBtn').onclick = () => {
   const ip = cleanIp($('#ipInput').value);
   $('#ipInput').value = ip;
