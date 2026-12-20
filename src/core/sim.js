@@ -56,7 +56,8 @@ export class WingSim {
       this.values.set(P.busCol(b), BUS_COLORS[b - 1]);
       this.values.set(P.busFdr(b), b === 7 ? -3 : 0);
       this.values.set(P.busMute(b), 0);
-      this.values.set(P.busWidth(b), STEREO.has(b) ? 100 : 0);
+      this.values.set(P.busWidth(b), 100);
+      this.values.set(P.busMono(b), STEREO.has(b) ? 0 : 1);
       this.values.set(P.busTrim(b), 0);
       this.values.set(P.busComp(b), b <= 6 ? 1 : 0);
     }
@@ -133,8 +134,14 @@ export class WingSim {
       let db = energy > 0 ? 10 * Math.log10(energy) + fdr : -120;
       if (Number(this.values.get(P.busMute(b))) || fdr <= -144) db = -120;
       const l = Math.min(3, db + Math.random() * 2);
-      const r = Number(this.values.get(P.busWidth(b))) > 0 ? Math.min(3, db + Math.random() * 2 - 1) : l;
+      const r = !Number(this.values.get(P.busMono(b))) ? Math.min(3, db + Math.random() * 2 - 1) : l;
       out.push({ type: 'f', value: l }, { type: 'f', value: r });
+    }
+    // Nível de cada canal (sinal na entrada, independe do envio)
+    for (const s of allSources()) {
+      const unused = s.kind === 'ch' && s.idx >= 37;
+      const db = unused ? -120 : -36 + 30 * Math.abs(Math.sin(t * (0.9 + (s.idx % 5) * 0.31) + s.idx * 1.7)) + Math.random() * 3;
+      out.push({ type: 'f', value: Math.min(2, db) });
     }
     const msg = encodeMessage('/$mock/meters', out);
     for (const c of this.subs.keys()) this.emit(msg, c, 2223);

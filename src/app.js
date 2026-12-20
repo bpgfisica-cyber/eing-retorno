@@ -34,6 +34,17 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Paleta aproximada das 12 cores da WING (índice 0 = sem cor).
 const COLORS = ['#5b6170', '#7d8ca8', '#3d7bff', '#2a4dbb', '#21c7c0', '#2fbf4a', '#8aa128', '#f2d21b', '#ff8a1f', '#ff3b30', '#ff6f91', '#d054e6', '#9b7bd6'];
 const color = (i) => COLORS[i] || COLORS[0];
+// Paleta para personalizar faders e o auxiliar (fica salva só neste aparelho; não muda a mesa).
+const PALETTE = ['#ff3b30', '#ff8a1f', '#f2d21b', '#a6e22e', '#2fd16a', '#21c7c0', '#4fa3ff', '#3d5bff', '#9b7bd6', '#d054e6', '#ff6f91', '#ffffff', '#8b93a3'];
+const FOLLOW = 'follow';
+/** Cor do canal: a escolhida pelo músico ou a cor que vem da WING. */
+function chColor(id) { return S.faderColors[id] || color(S.sources.get(id)?.color); }
+/** Cor do auxiliar (bus): escolhida, a do último fader tocado (modo "acompanhar") ou a da WING. */
+function busColor(idx) {
+  const c = S.busColors[idx];
+  if (c === FOLLOW) return S.lastTouchColor || color(S.buses.find((b) => b.idx === idx)?.color);
+  return c || color(S.buses.find((b) => b.idx === idx)?.color ?? (S.master?.idx === idx ? S.master.color : 0));
+}
 
 // Lei de fader: posição 0..1 ↔ dB (-∞ .. +10), parecida com a da console.
 const LAW = [[0, -144], [0.02, -80], [0.1, -50], [0.25, -30], [0.5, -10], [0.75, 0], [1, 10]];
@@ -67,6 +78,10 @@ const S = {
   me: LS.get('me', []),
   groups: LS.get('groups', []),
   touching: new Map(), // chave → até quando ignorar eco do servidor
+  faderColors: LS.get('faderColors', {}),
+  busColors: LS.get('busColors', {}),
+  lastTouchColor: null,
+  chMeter: {}, chMeterAt: 0,
   view: 'connect',
 };
 let clientId = LS.get('clientId', null);
@@ -111,7 +126,7 @@ function onMsg(m) {
       for (const op of m.ops) applyOp(op);
       break;
     case 'm':
-      meterIn(m.l, m.r);
+      meterIn(m.l, m.r, m.ch);
       break;
     case 'lock':
       S.lock = { bus: m.bus, hash: m.hash };
@@ -151,7 +166,7 @@ function applyOp(op) {
     if (b && field in b) b[field] = v;
     if (bus === S.bus && S.master && !isTouching(`m:${field}`)) {
       S.master[field] = v;
-      if (field === 'width') renderMixer(); else renderMaster();
+      if (field === 'mono') renderMixer(); else renderMaster();
       if (field === 'name' || field === 'color') renderBusChip();
     }
     if (field === 'name' || field === 'color') renderConnect();
@@ -174,11 +189,13 @@ function setMaster(field, v) {
 
 // ---------------------------------------------------------------- fader genérico
 const TICKS = [10, 5, 0, -5, -10, -20, -30, -50];
-function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = posToDb, ticks = true }) {
+function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = posToDb, ticks = true, meter = false }) {
   const fill = h('div', { class: 'fill' });
   const cap = h('div', { class: 'cap' });
-  const el = h('div', { class: 'fader' },
+  const meterLv = meter ? h('div', { class: 'lv' }) : null;
+  const el = h('div', { class: 'fader' + (meter ? ' has-meter' : '') },
     h('div', { class: 'track' }, fill),
+    meter ? h('div', { class: 'ch-meter' }, meterLv) : null,
     ticks ? h('div', { class: 'ticks' }, TICKS.map((t) => h('span', { class: t === 0 ? 'zero' : '', style: `bottom:${dbToPos(t) * 100}%` }))) : null,
     cap);
   const readout = h('div', { class: 'db' });
@@ -217,7 +234,7 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('lostpointercapture', end);
-  return { el, readout, render };
+  return { el, readout, render, meterLv };
 }
 
 function makePan(id) {
@@ -268,15 +285,17 @@ function makeStrip(id, { me = false } = {}) {
   const head = h('div', { class: 'head' }, num, name, star);
   const badge = h('span', { class: 'badge' });
   const badges = h('div', { class: 'badges' }, badge);
-  const stereo = (S.master?.width ?? 0) > 0;
+  const stereo = !!S.master && !S.master.mono;
   const pan = stereo ? makePan(id) : null;
-  const fader = makeFader({ get: () => st().lvl, set: (v) => setSend(id, 'lvl', v), key: () => `s:${id}:lvl` });
+  const fader = makeFader({ get: () => st().lvl, set: (v) => setSend(id, 'lvl', v), key: () => `s:${id}:lvl`, meter: true });
+  name.addEventListener('click', () => pickFaderColor(id));
+  fader.el.addEventListener('fstart', () => { S.lastTouchColor = chColor(id); if (S.busColors[S.bus] === FOLLOW) applyBusColor(); });
   const onBtn = h('button', { class: 'onbtn', onclick: () => { setSend(id, 'on', !st().on); refresh(); } });
   const el = h('div', { class: 'strip' + (me ? ' me' : ''), 'data-id': id }, head, badges, pan?.el, fader.el, fader.readout, onBtn);
   function refresh() {
     const s = S.sources.get(id);
-    el.style.setProperty('--c', color(s.color));
-    head.style.setProperty('--c', color(s.color));
+    el.style.setProperty('--c', chColor(id));
+    head.style.setProperty('--c', chColor(id));
     name.textContent = s.name;
     star.classList.toggle('on', S.me.includes(id));
     const mode = (st().mode || 'POST').toUpperCase();
@@ -289,7 +308,7 @@ function makeStrip(id, { me = false } = {}) {
     pan?.render();
   }
   refresh();
-  return { el, refresh };
+  return { el, refresh, meterLv: fader.meterLv, meterDb: -120 };
 }
 
 /** Grupo local tipo MCA / "More Me": um fader mestre move vários envios juntos (relativo). */
@@ -401,16 +420,15 @@ const meter = { l: -120, r: -120, pl: -120, pr: -120, clipUntil: 0, els: null, l
 function renderMaster() {
   const m = S.master; if (!m) return;
   const box = $('#master');
-  const stereo = m.width > 0;
+  const stereo = !m.mono;
   const mk = () => { const lv = h('div', { class: 'lv' }), pk = h('div', { class: 'pk' }); return { el: h('div', { class: 'meter' }, lv, pk), lv, pk }; };
   const L = mk(), R = mk();
   const clip = h('div', { class: 'clip-led' }, 'CLIP');
   meter.els = { L, R, clip };
   masterFader = makeFader({ get: () => S.master.lvl, set: (v) => setMaster('lvl', v), key: () => 'm:lvl' });
   const mute = h('button', { class: 'onbtn' + (m.mute ? ' muted' : ''), onclick: () => { setMaster('mute', !S.master.mute); renderMaster(); } }, m.mute ? 'MUTE' : 'ON');
-  box.style.setProperty('--c', color(m.color));
   box.replaceChildren(
-    h('div', { class: 'title' }, h('div', { class: 'num' }, `B${m.idx} · MEU FONE`), h('div', { class: 'nm' }, m.name)),
+    h('div', { class: 'title', onclick: pickBusColor, title: 'Trocar a cor do auxiliar' }, h('div', { class: 'num' }, `B${m.idx} · MEU FONE 🎨`), h('div', { class: 'nm' }, m.name)),
     h('div', { class: 'badges' },
       h('span', { class: 'badge' + (stereo ? ' pre' : '') }, stereo ? 'STEREO' : 'MONO'),
       h('span', { class: 'badge' + (m.comp ? ' hot' : '') }, 'COMP')),
@@ -421,10 +439,12 @@ function renderMaster() {
     masterFader.readout,
     mute);
   masterFader.render();
+  applyBusColor();
 }
 const meterPct = (db) => clamp((db + 60) / 60, 0, 1) * 100;
-function meterIn(l, r) {
+function meterIn(l, r, ch) {
   meter.l = l; meter.r = r; meter.last = performance.now();
+  if (ch) { S.chMeter = ch; S.chMeterAt = meter.last; }
   if (l > -0.5 || r > -0.5) meter.clipUntil = performance.now() + 1500;
 }
 function meterLoop() {
@@ -438,6 +458,15 @@ function meterLoop() {
     e.L.pk.style.bottom = `${meterPct(meter.pl)}%`; e.R.pk.style.bottom = `${meterPct(meter.pr)}%`;
     const clip = now < meter.clipUntil;
     e.clip.classList.toggle('on', clip); e.L.el.classList.toggle('clip', clip && meter.l > -0.5); e.R.el.classList.toggle('clip', clip && meter.r > -0.5);
+    // medidor de cada fader: sobe na hora, desce devagar
+    const chStale = now - S.chMeterAt > 1000;
+    for (const [id, st] of strips) {
+      if (!st.meterLv) continue;
+      const v = chStale ? -120 : (S.chMeter[id] ?? -120);
+      st.meterDb = Math.max(v, (st.meterDb ?? -120) - 0.6);
+      st.meterLv.style.height = `${meterPct(st.meterDb)}%`;
+      st.meterLv.classList.toggle('hot', st.meterDb > -3);
+    }
   }
   requestAnimationFrame(meterLoop);
 }
@@ -471,7 +500,7 @@ function renderStatus() {
 function renderBusChip() {
   const chip = $('#busChip');
   const b = S.master;
-  chip.replaceChildren(h('span', { class: 'sw', style: `--c:${color(b?.color)}` }), b ? `B${b.idx} ${b.name}` : 'Escolher bus');
+  chip.replaceChildren(h('span', { class: 'sw', style: `--c:${b ? busColor(b.idx) : color(0)}` }), b ? `B${b.idx} ${b.name}` : 'Escolher bus');
   chip.classList.toggle('locked', !!S.lock.bus);
 }
 function renderLock() {
@@ -495,10 +524,10 @@ function renderConnect() {
   );
   $('#busGrid').replaceChildren(...S.buses.map((b) =>
     h('button', {
-      class: 'bus-card' + (b.idx === S.bus ? ' sel' : ''), style: `--c:${color(b.color)}`,
+      class: 'bus-card' + (b.idx === S.bus ? ' sel' : ''), style: `--c:${busColor(b.idx)}`,
       disabled: !!S.lock.bus && S.lock.bus !== b.idx,
       onclick: () => { wakeUp(); send({ t: 'select', bus: b.idx }); },
-    }, h('span', { class: 'id' }, `B${b.idx}`), h('span', { class: 'nm' }, b.name), h('span', { class: 'st' }, b.width > 0 ? 'ST' : 'MONO'))));
+    }, h('span', { class: 'id' }, `B${b.idx}`), h('span', { class: 'nm' }, b.name), h('span', { class: 'st' }, !b.mono ? 'ST' : 'MONO'))));
   $('#busTitle').hidden = $('#busGrid').hidden = S.link === 'idle';
   $('#noNet').hidden = S.hasNetwork !== false;
   $('#discoverBtn').disabled = $('#ipBtn').disabled = S.hasNetwork === false;
@@ -566,6 +595,47 @@ let toastT = 0;
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600);
+}
+
+// ---------------------------------------------------------------- cores (só neste aparelho)
+function applyBusColor() {
+  if (!S.master) return;
+  const c = busColor(S.master.idx);
+  $('#master').style.setProperty('--c', c);
+  $('#master').style.setProperty('--fc', c);
+  const sw = $('#busChip .sw');
+  if (sw) sw.style.setProperty('--c', c);
+}
+function colorModal(title, hint, current, extra = []) {
+  return modal((close) => [
+    h('h3', {}, title), h('p', {}, hint),
+    h('div', { class: 'swatches' },
+      ...PALETTE.map((c) => h('button', { class: 'swatch' + (current === c ? ' sel' : ''), style: `--sw:${c}`, 'aria-label': c, onclick: () => close(c) }))),
+    h('div', { class: 'actions' },
+      ...extra.map(([label, val]) => h('button', { class: 'btn' + (current === val ? ' primary' : ''), onclick: () => close(val) }, label)),
+      h('button', { class: 'btn', onclick: () => close('') }, 'Cor da mesa'),
+      h('button', { class: 'btn', onclick: () => close(null) }, 'Cancelar')),
+  ]);
+}
+async function pickFaderColor(id) {
+  const src = S.sources.get(id);
+  const c = await colorModal(`Cor do fader · ${src?.name || id}`, 'Muda só a cor neste aparelho. A mesa e os outros músicos não são afetados.', S.faderColors[id]);
+  if (c === null) return;
+  if (c) S.faderColors[id] = c; else delete S.faderColors[id];
+  LS.set('faderColors', S.faderColors);
+  strips.get(id)?.refresh();
+}
+async function pickBusColor() {
+  if (!S.master) return;
+  const idx = S.master.idx;
+  const c = await colorModal(`Cor do auxiliar · B${idx} ${S.master.name}`,
+    'Escolha uma cor fixa, ou "Acompanhar o fader" para o auxiliar ganhar a cor do último fader que você tocar.',
+    S.busColors[idx], [['Acompanhar o fader', FOLLOW]]);
+  if (c === null) return;
+  if (c) S.busColors[idx] = c; else delete S.busColors[idx];
+  LS.set('busColors', S.busColors);
+  applyBusColor();
+  renderConnect();
 }
 
 // ---------------------------------------------------------------- trava por PIN
@@ -704,6 +774,7 @@ function showDiag(r) {
     h('p', {}, `Rede do aparelho: ${nets.join(', ') || 'desconhecida (Wi-Fi desligado?)'}`),
     h('p', {}, `Respostas — descoberta: ${r.discovery.length} · OSC: ${r.osc.length} · outras: ${r.others.length}`),
     ...r.discovery.map(line), ...r.osc.slice(0, 6).map(line), ...r.others.slice(0, 3).map(line),
+    r.meters ? h('p', {}, `Medidores: ${r.meters.state} · porta ${r.meters.port}${r.meters.error ? ` · erro: ${r.meters.error}` : ''}`) : '',
     h('details', {}, h('summary', {}, 'Enviado'), ...r.sent.map(line), line(`Total enviados: ${r.stats?.tx ?? 0} · recebidos: ${r.stats?.rx ?? 0} · último de: ${r.stats?.lastFrom ?? '—'}`)),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => close() }, 'Fechar')),
   ]);

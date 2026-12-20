@@ -16,6 +16,47 @@ const KEEPALIVE_EVERY = 2000;
 const OFFLINE_AFTER = 6000;
 const THROTTLE_MS = 16;
 const FLUSH_MS = 20;
+const NATIVE_PORT = 2222; // TCP: protocolo nativo (usado só para pedir medidores)
+const METER_RENEW_MS = 3000; // a WING para de mandar medidores após 5 s sem renovação
+const METER_RETRY_MS = 10000;
+// ID do pedido de medidores (4 bytes). Começa com 0x00 para nunca ser confundido com OSC ('/') ou descoberta ('W').
+const METER_ID = [0x00, 0x00, 0x52, 0x54];
+const N_CH = 40;
+const N_AUX = 8;
+
+/** Porta UDP local fixa por sessão (precisa ser conhecida para a WING mandar os medidores). Evita 0xDF (byte de escape do protocolo nativo). */
+export function pickUdpPort(rnd = Math.random) {
+  for (;;) {
+    const p = 40000 + Math.floor(rnd() * 20000);
+    if ((p >> 8) !== 0xdf && (p & 0xff) !== 0xdf) return p;
+  }
+}
+
+/** Pedido de medidores: canais 1–40, aux 1–8 e o bus selecionado. */
+export function meterRequest(udpPort, bus) {
+  const idx = (n) => Array.from({ length: n }, (_, i) => i);
+  return new Uint8Array([
+    0xdf, 0xd3, // seleciona o canal nativo 3 (medidores)
+    0xd3, udpPort >> 8, udpPort & 0xff, // porta UDP que recebe os dados
+    0xd4, ...METER_ID, // ID do relatório
+    0xdc, 0xa0, ...idx(N_CH), 0xa1, ...idx(N_AUX), 0xa2, Math.max(0, (bus || 1) - 1), 0xde,
+    0xdf, 0xd1, // volta ao canal nativo 1
+  ]);
+}
+export const meterRenew = () => new Uint8Array([0xdf, 0xd3, 0xd4, ...METER_ID, 0xdf, 0xd1]);
+
+/** Converte um pacote de medidores (ID + palavras int16 em 1/256 dB) em níveis. */
+export function parseMeterPacket(bytes) {
+  if (bytes.length < 4 + (N_CH + N_AUX + 1) * 16) return null;
+  for (let i = 0; i < 4; i++) if (bytes[i] !== METER_ID[i]) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const w = (k) => dv.getInt16(4 + k * 2) / 256;
+  const ch = {};
+  for (let i = 0; i < N_CH; i++) ch[`ch.${i + 1}`] = Math.max(w(i * 8), w(i * 8 + 1));
+  for (let j = 0; j < N_AUX; j++) ch[`aux.${j + 1}`] = Math.max(w((N_CH + j) * 8), w((N_CH + j) * 8 + 1));
+  const b = (N_CH + N_AUX) * 8;
+  return { ch, l: w(b + 2), r: w(b + 3) }; // bus: saída L/R
+}
 
 export function parseDiscovery(text, fallbackIp) {
   const p = text.trim().split(',');
@@ -37,7 +78,7 @@ class Store {
     for (const s of allSources()) this.sources.set(s.id, { id: s.id, kind: s.kind, idx: s.idx, name: s.kind === 'ch' ? `CH ${s.idx}` : `AUX ${s.idx}`, color: 0 });
     for (let b = 1; b <= NUM_BUS; b++) {
       this.sends[b] = new Map(allSources().map((s) => [s.id, { lvl: DB_MIN, on: true, pan: 0, mode: 'POST' }]));
-      this.buses[b] = { idx: b, name: `BUS ${b}`, color: 0, lvl: 0, mute: false, width: 100, trim: 0, comp: false };
+      this.buses[b] = { idx: b, name: `BUS ${b}`, color: 0, lvl: 0, mute: false, width: 100, mono: false, trim: 0, comp: false };
     }
   }
   apply(d, v) {
@@ -57,7 +98,7 @@ class Store {
       return ['send', d.bus, d.src, d.field, nv];
     }
     const b = this.buses[d.bus];
-    const nv = d.field === 'mute' || d.field === 'comp' ? Number(v) !== 0 : d.field === 'name' ? String(v) : Number(v);
+    const nv = d.field === 'mute' || d.field === 'comp' || d.field === 'mono' ? Number(v) !== 0 : d.field === 'name' ? String(v) : Number(v);
     if (b[d.field] === nv) return null;
     b[d.field] = nv;
     return ['bus', d.bus, d.field, nv];
@@ -68,7 +109,7 @@ class Store {
   summary() {
     return {
       sources: [...this.sources.values()].map((s) => ({ ...s })),
-      buses: this.buses.slice(1).map((b) => ({ idx: b.idx, name: b.name, color: b.color, width: b.width })),
+      buses: this.buses.slice(1).map((b) => ({ idx: b.idx, name: b.name, color: b.color, width: b.width, mono: b.mono })),
     };
   }
 }
@@ -99,6 +140,11 @@ export class Engine {
     this.discovered = null;
     this.resyncing = false;
     this.stats = { tx: 0, rx: 0, lastFrom: null };
+    this.udpPort = pickUdpPort();
+    this.meterState = null; // null | 'connecting' | 'on'
+    this.meterTimer = null;
+    this.meterLastTry = 0;
+    this.meterError = null;
     this.diagCollect = null;
     this.onMessage = () => {};
     this.salt = storage.get('salt', null) || Math.random().toString(36).slice(2);
@@ -116,7 +162,7 @@ export class Engine {
     if (!op) return;
     const [k] = op;
     if (k === 'send' && op[1] !== this.bus) return;
-    if (k === 'bus' && op[1] !== this.bus && !['name', 'color', 'width'].includes(op[2])) return;
+    if (k === 'bus' && op[1] !== this.bus && !['name', 'color', 'width', 'mono'].includes(op[2])) return;
     this.queue.push(op);
     if (!this.flushT) this.flushT = setTimeout(() => { this.flushT = null; const ops = this.queue; this.queue = []; if (ops.length) this.out({ t: 'p', ops }); }, FLUSH_MS);
   }
@@ -214,7 +260,9 @@ export class Engine {
   }
 
   select(b) {
+    const changed = this.bus !== b;
     this.bus = b;
+    if (changed && this.meterState === 'on') this.t?.tcpSend?.(meterRequest(this.udpPort, b));
     this.out({ t: 'busState', bus: b, ...this.store.snapshot(b) });
   }
 
@@ -251,6 +299,7 @@ export class Engine {
   }
 
   async disconnect() {
+    this.stopMeters();
     this.timers.forEach(clearInterval);
     this.timers = [];
     if (this.t) { try { await this.t.close(); } catch { /* ignore */ } }
@@ -276,7 +325,8 @@ export class Engine {
     this.setLink('connecting');
     this.storage.set('lastConsole', target);
     try {
-      await this.t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
+      if (sim) await this.t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
+      else await this.openReal();
     } catch (e) {
       this.out({ t: 'err', msg: `Falha ao abrir a rede: ${e.message || e}` });
       this.setLink('offline');
@@ -290,7 +340,44 @@ export class Engine {
     this.full();
   }
 
+  /** Abre o UDP real numa porta conhecida (tenta outras se estiver ocupada). */
+  async openReal() {
+    const h = (bytes, addr, port) => this.onPacket(bytes, addr, port);
+    for (let i = 0; i < 3; i++) {
+      try { await this.real.open(h, { port: this.udpPort }); return; } catch { this.udpPort = pickUdpPort(); }
+    }
+    this.udpPort = 0; // sem porta fixa: funciona, mas sem medidores reais
+    await this.real.open(h, { port: 0 });
+  }
+
+  // ---------------- medidores reais (protocolo nativo, TCP 2222 canal 3)
+  async startMeters() {
+    const t = this.t;
+    if (this.mock || !t?.tcpConnect || this.meterState || !this.udpPort) return;
+    this.meterState = 'connecting';
+    this.meterLastTry = Date.now();
+    try {
+      await t.tcpConnect(this.host, NATIVE_PORT, () => this.stopMeters(false));
+      if (this.t !== t) return;
+      t.tcpSend(meterRequest(this.udpPort, this.bus));
+      this.meterState = 'on';
+      this.meterError = null;
+      this.meterTimer = setInterval(() => t.tcpSend(meterRenew()), METER_RENEW_MS);
+    } catch (e) {
+      this.meterState = null;
+      this.meterError = e?.message || String(e);
+    }
+  }
+
+  stopMeters(close = true) {
+    clearInterval(this.meterTimer);
+    this.meterTimer = null;
+    if (close && this.meterState) void this.t?.tcpClose?.();
+    this.meterState = null;
+  }
+
   keepAlive() {
+    if (this.link === 'online' && !this.mock && !this.meterState && Date.now() - this.meterLastTry > METER_RETRY_MS) void this.startMeters();
     const silent = Date.now() - this.lastRx;
     if (this.link === 'online' && silent > OFFLINE_AFTER) this.setLink('reconnecting');
     this.raw('/bus/1/name'); // "ping" que sempre gera resposta
@@ -300,6 +387,11 @@ export class Engine {
   onPacket(bytes, addr, port) {
     this.stats.rx++;
     this.stats.lastFrom = `${addr}:${port ?? '?'}`;
+    if (bytes[0] === 0x00) {
+      const mt = parseMeterPacket(bytes);
+      if (mt && this.bus) this.out({ t: 'm', l: mt.l, r: mt.r, ch: mt.ch });
+      return;
+    }
     if (this.diagCollect) this.diagCollect.push({ addr, port, bytes: bytes.slice(0, 512) });
     if (bytes[0] === 0x57 /* 'W' */) {
       const info = parseDiscovery(bytesText(bytes), addr);
@@ -315,12 +407,19 @@ export class Engine {
     if (this.link !== 'online') {
       this.setLink('online');
       void this.resync();
+      if (!this.mock) void this.startMeters();
     }
     for (const m of msgs) {
       if (m.address === '/$mock/meters') {
         if (!this.bus) continue;
         const l = m.args[(this.bus - 1) * 2]?.value, r = m.args[(this.bus - 1) * 2 + 1]?.value;
-        if (l !== undefined) this.out({ t: 'm', l, r });
+        let ch;
+        if (m.args.length >= 32 + N_CH + N_AUX) {
+          ch = {};
+          for (let i = 0; i < N_CH; i++) ch[`ch.${i + 1}`] = m.args[32 + i].value;
+          for (let j = 0; j < N_AUX; j++) ch[`aux.${j + 1}`] = m.args[32 + N_CH + j].value;
+        }
+        if (l !== undefined) this.out({ t: 'm', l, r, ch });
         continue;
       }
       const d = NODES.get(m.address);
@@ -359,7 +458,7 @@ export class Engine {
     const wasOpen = this.t === t;
     this.diagCollect = [];
     try {
-      if (!wasOpen) await t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
+      if (!wasOpen) await this.openReal();
       r.phoneNets = t.broadcastAddresses?.() || [];
       await t.setBroadcast?.(true);
       const probe = textBytes('WING?');
@@ -386,6 +485,7 @@ export class Engine {
       }
     }
     r.stats = { ...this.stats };
+    r.meters = { state: this.meterState || 'desligado', port: this.udpPort, error: this.meterError };
     return r;
   }
 
@@ -395,7 +495,7 @@ export class Engine {
     const t = this.real;
     const wasOpen = this.t === t;
     try {
-      if (!wasOpen) await t.open((bytes, addr, port) => this.onPacket(bytes, addr, port));
+      if (!wasOpen) await this.openReal();
       await t.setBroadcast?.(true);
       const probe = textBytes('WING?');
       const targets = ['255.255.255.255', ...(t.broadcastAddresses?.() || [])];

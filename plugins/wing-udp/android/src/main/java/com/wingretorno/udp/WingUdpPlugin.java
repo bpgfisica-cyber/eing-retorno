@@ -18,6 +18,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.Socket;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
@@ -34,6 +36,9 @@ public class WingUdpPlugin extends Plugin {
     private Thread receiver;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private WifiManager.MulticastLock multicastLock;
+    // TCP (protocolo nativo da WING, porta 2222) — usado para pedir os medidores
+    private Socket tcp;
+    private final ExecutorService tcpSender = Executors.newSingleThreadExecutor();
 
     @PluginMethod
     public void bind(PluginCall call) {
@@ -139,6 +144,73 @@ public class WingUdpPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void tcpConnect(PluginCall call) {
+        final String host = call.getString("host");
+        final int port = call.getInt("port", 2222);
+        final int timeout = call.getInt("timeout", 4000);
+        if (host == null) { call.reject("host obrigatório"); return; }
+        new Thread(() -> {
+            try {
+                closeTcp();
+                Socket s = new Socket();
+                s.setTcpNoDelay(true);
+                s.connect(new InetSocketAddress(host, port), timeout);
+                tcp = s;
+                startTcpReader(s);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("tcp falhou: " + e.getMessage());
+            }
+        }, "wing-tcp-connect").start();
+    }
+
+    /** A WING também envia dados pelo TCP: lemos e descartamos para não travar o buffer. */
+    private void startTcpReader(final Socket s) {
+        Thread t = new Thread(() -> {
+            byte[] buf = new byte[8192];
+            try {
+                InputStream in = s.getInputStream();
+                while (!s.isClosed() && in.read(buf) >= 0) { /* descarta */ }
+            } catch (Exception ignored) {}
+            if (tcp == s) {
+                closeTcp();
+                notifyListeners("tcpClosed", new JSObject());
+            }
+        }, "wing-tcp-rx");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    @PluginMethod
+    public void tcpSend(PluginCall call) {
+        final Socket s = tcp;
+        final String data = call.getString("data");
+        if (s == null || data == null) { call.reject("tcp fechado"); return; }
+        final byte[] bytes = Base64.decode(data, Base64.NO_WRAP);
+        tcpSender.execute(() -> {
+            try {
+                s.getOutputStream().write(bytes);
+                s.getOutputStream().flush();
+            } catch (Exception e) {
+                if (tcp == s) { closeTcp(); notifyListeners("tcpClosed", new JSObject()); }
+            }
+        });
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void tcpClose(PluginCall call) {
+        closeTcp();
+        call.resolve();
+    }
+
+    private void closeTcp() {
+        Socket s = tcp;
+        tcp = null;
+        if (s != null) { try { s.close(); } catch (Exception ignored) {} }
+    }
+
     private void acquireMulticastLock() {
         try {
             if (multicastLock != null && multicastLock.isHeld()) return;
@@ -161,6 +233,8 @@ public class WingUdpPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         closeSocket();
+        closeTcp();
         sender.shutdownNow();
+        tcpSender.shutdownNow();
     }
 }

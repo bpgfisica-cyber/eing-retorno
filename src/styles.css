@@ -146,7 +146,7 @@ input { font: inherit; }
 /* fader */
 .fader { position: relative; flex: 1; min-height: 120px; margin: 2px 8px 0; touch-action: none; cursor: ns-resize; }
 .fader .track { position: absolute; left: 50%; top: 17px; bottom: 17px; width: 8px; margin-left: -4px; border-radius: 4px; background: #050608; border: 1px solid #262a33; overflow: hidden; }
-.fader .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, #1b6b3a, var(--on)); }
+.fader .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, color-mix(in srgb, var(--c, var(--on)) 45%, #000), var(--c, var(--on))); }
 .fader .ticks { position: absolute; inset: 17px 0; pointer-events: none; }
 .fader .ticks span { position: absolute; left: 0; right: 0; height: 1px; background: #2a2f3a; }
 .fader .ticks span.zero { background: #8b93a3; height: 2px; }
@@ -155,7 +155,7 @@ input { font: inherit; }
   position: absolute; left: 4px; right: 4px; height: 34px; border-radius: 6px;
   background: linear-gradient(#e9ecf1, #a9afba); box-shadow: 0 2px 6px #000c, inset 0 -2px 0 #0003;
 }
-.fader .cap::after { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; margin-top: -1px; background: #222; }
+.fader .cap::after { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--c, #222); box-shadow: 0 0 0 1px #0006; }
 .fader.active .cap { background: linear-gradient(#fff, #ffd27a); }
 body.fine .fader.active .cap { background: linear-gradient(#fff, #7cc0ff); }
 .db { text-align: center; font-variant-numeric: tabular-nums; font-weight: 800; font-size: 14px; }
@@ -214,3 +214,17 @@ body.fine .fader.active .cap { background: linear-gradient(#fff, #7cc0ff); }
 
 @media (min-width: 900px) { :root { --strip-w: 84px; } .master { width: 120px; } }
 @media (max-height: 420px) { .top { height: 42px; } .head .nm { min-height: 0; } .onbtn { height: 32px; } }
+
+/* medidor em cada fader */
+.fader.has-meter .track { margin-left: -8px; }
+.fader.has-meter .cap { right: 12px; }
+.ch-meter { position: absolute; right: 3px; top: 17px; bottom: 17px; width: 6px; border-radius: 3px; background: #050608; border: 1px solid #262a33; overflow: hidden; }
+.ch-meter .lv { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(to top, #1fa34f 0%, #2fd16a 55%, #f6d02f 80%, #ff5a2d 95%); }
+.ch-meter .lv.hot { box-shadow: 0 0 6px #ff5a2d; }
+.head .nm { cursor: pointer; }
+.master .title { cursor: pointer; }
+.strip.off .fader .fill { background: #3a3f4a; }
+/* paleta */
+.swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.swatch { aspect-ratio: 1; border-radius: 50%; background: var(--sw); border: 3px solid transparent; min-height: 36px; }
+.swatch.sel { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }

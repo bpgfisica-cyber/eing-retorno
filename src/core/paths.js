@@ -19,7 +19,8 @@ export const P = {
   busCol: (b) => `/bus/${b}/col`,
   busFdr: (b) => `/bus/${b}/fdr`,
   busMute: (b) => `/bus/${b}/mute`,
-  busWidth: (b) => `/bus/${b}/wid`, // VERIFICAR (largura estéreo %, 0 = mono)
+  busWidth: (b) => `/bus/${b}/wid`, // largura estéreo -150..150
+  busMono: (b) => `/bus/${b}/busmono`, // 1 = bus mono (oculta o PAN)
   busTrim: (b) => `/bus/${b}/in/set/trim`, // VERIFICAR
   busComp: (b) => `/bus/${b}/dyn/on`, // VERIFICAR
 };
@@ -66,6 +67,7 @@ export const NODES = (() => {
     m.set(P.busFdr(b), { kind: 'bus', bus: b, field: 'lvl', type: 'f', writable: true });
     m.set(P.busMute(b), { kind: 'bus', bus: b, field: 'mute', type: 'i', writable: true });
     m.set(P.busWidth(b), { kind: 'bus', bus: b, field: 'width', type: 'f', writable: false });
+    m.set(P.busMono(b), { kind: 'bus', bus: b, field: 'mono', type: 'i', writable: false });
     m.set(P.busTrim(b), { kind: 'bus', bus: b, field: 'trim', type: 'f', writable: false });
     m.set(P.busComp(b), { kind: 'bus', bus: b, field: 'comp', type: 'i', writable: false });
   }

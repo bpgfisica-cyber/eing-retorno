@@ -174,3 +174,44 @@ test('diagnóstico de rede: mostra resposta da descoberta e do OSC', async () =>
   assert.ok(r.osc.some((x) => x.includes('/bus/1/name') && x.includes('BATERA')), JSON.stringify(r.osc));
   await e.real.close();
 });
+
+test('medidores reais: pede pelo TCP 2222 (canal 3) e lê o pacote UDP', async () => {
+  const net = await import('node:net');
+  const { meterRequest, parseMeterPacket, pickUdpPort } = await import('../src/core/engine.js');
+  // pedido: canal nativo 3, porta, ID, coleção ch 1–40 / aux 1–8 / bus, volta ao canal 1
+  const req = meterRequest(0x9c40, 3);
+  assert.deepEqual([...req.slice(0, 5)], [0xdf, 0xd3, 0xd3, 0x9c, 0x40]);
+  assert.deepEqual([...req.slice(-4)], [0x02, 0xde, 0xdf, 0xd1]); // bus 3 → índice 2, fim da coleção, volta ao canal 1
+  for (let i = 0; i < 500; i++) { const p = pickUdpPort(); assert.ok((p >> 8) !== 0xdf && (p & 0xff) !== 0xdf); }
+
+  // "WING" falsa no TCP (mesmo número da porta de descoberta de teste)
+  const got = [];
+  const server = net.createServer((c) => c.on('data', (d) => got.push(...d)));
+  await new Promise((r) => server.listen(PORTS[2222], '127.0.0.1', r));
+
+  const { e, wait } = harness(nodeTransport({ portMap: PORTS }));
+  e.post({ t: 'hello' });
+  e.post({ t: 'connect', ip: '127.0.0.1' });
+  await wait((m) => m.t === 'status' && m.link === 'online');
+  e.post({ t: 'select', bus: 2 });
+  for (let i = 0; i < 40 && got.length < 10; i++) await sleep(50);
+  assert.deepEqual(got.slice(0, 3), [0xdf, 0xd3, 0xd3]);
+  assert.equal((got[3] << 8) | got[4], e.udpPort);
+
+  // pacote de medidores: ch1 entrada -12 dB, bus saída L -6 / R -7
+  const words = new Int16Array((40 + 8 + 1) * 8).fill(-120 * 256);
+  words[0] = -12 * 256; words[1] = -20 * 256;
+  const b = (40 + 8) * 8; words[b + 2] = -6 * 256; words[b + 3] = -7 * 256;
+  const pkt = new Uint8Array(4 + words.length * 2);
+  pkt.set([0x00, 0x00, 0x52, 0x54]);
+  const dv = new DataView(pkt.buffer);
+  words.forEach((w, i) => dv.setInt16(4 + i * 2, w));
+  assert.equal(parseMeterPacket(pkt).ch['ch.1'], -12);
+  const u = dgram.createSocket('udp4');
+  u.send(pkt, e.udpPort, '127.0.0.1');
+  const m = await wait((x) => x.t === 'm' && x.ch && x.ch['ch.1'] === -12);
+  assert.equal(m.l, -6); assert.equal(m.r, -7);
+  u.close();
+  await e.disconnect();
+  server.close();
+});

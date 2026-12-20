@@ -2,6 +2,7 @@
 // e é exposto à interface pelo preload (window.wingUdp). Sem servidor, sem nuvem.
 const { app, BrowserWindow, ipcMain, protocol, net, powerSaveBlocker } = require('electron');
 const dgram = require('node:dgram');
+const tcpNet = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -12,6 +13,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 let win = null;
 let sock = null;
 let blocker = null;
+let tcp = null;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -30,13 +32,25 @@ function broadcastAddresses() {
   } catch { return []; }
 }
 
-ipcMain.handle('udp:bind', () => new Promise((resolve, reject) => {
+ipcMain.handle('udp:bind', (_e, port) => new Promise((resolve, reject) => {
   if (sock) return resolve(sock.address().port);
   const s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
   s.on('message', (msg, r) => win?.webContents.send('udp:packet', msg, r.address, r.port));
   s.on('error', (e) => { if (!sock) reject(e); });
-  s.bind(0, () => { sock = s; resolve(s.address().port); });
+  s.bind(Number(port) || 0, () => { sock = s; resolve(s.address().port); });
 }));
+// TCP (protocolo nativo da WING, porta 2222) — usado para pedir os medidores
+ipcMain.handle('tcp:connect', (_e, host, port) => new Promise((resolve, reject) => {
+  tcp?.destroy();
+  const c = tcpNet.connect({ host, port });
+  c.setNoDelay(true);
+  c.once('connect', () => { tcp = c; resolve(); });
+  c.once('error', (e) => { if (tcp !== c) reject(e); });
+  c.on('data', () => {});
+  c.on('close', () => { if (tcp === c) { tcp = null; win?.webContents.send('tcp:closed'); } });
+}));
+ipcMain.on('tcp:send', (_e, bytes) => { tcp?.write(Buffer.from(bytes)); });
+ipcMain.handle('tcp:close', () => { const c = tcp; tcp = null; c?.destroy(); });
 ipcMain.on('udp:send', (_e, bytes, address, port) => { sock?.send(Buffer.from(bytes), port, address); });
 ipcMain.handle('udp:setBroadcast', (_e, on) => { sock?.setBroadcast(!!on); });
 ipcMain.handle('udp:bcast', () => broadcastAddresses());

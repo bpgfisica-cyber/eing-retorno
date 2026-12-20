@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Capacitor
 import Darwin
+import Network
 
 /// UDP mínimo (sockets BSD) para conversar com a Behringer WING pelo Wi-Fi,
 /// + keepAwake (tela acesa). Bytes em base64; recepção pelo evento "packet".
@@ -18,11 +19,16 @@ public class WingUdpPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getBroadcastAddresses", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keepAwake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tcpConnect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tcpSend", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tcpClose", returnType: CAPPluginReturnPromise),
     ]
 
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
     private let queue = DispatchQueue(label: "wing.udp")
+    // TCP (protocolo nativo da WING, porta 2222) — usado para pedir os medidores
+    private var tcp: NWConnection?
 
     @objc func bind(_ call: CAPPluginCall) {
         let port = call.getInt("port") ?? 0
@@ -136,9 +142,76 @@ public class WingUdpPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    @objc func tcpConnect(_ call: CAPPluginCall) {
+        guard let host = call.getString("host"), let p = NWEndpoint.Port(rawValue: UInt16(call.getInt("port") ?? 2222)) else {
+            call.reject("parâmetros inválidos"); return
+        }
+        tcp?.cancel()
+        let c = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
+        let answered = Answered()
+        c.stateUpdateHandler = { [weak self] st in
+            switch st {
+            case .ready:
+                if answered.mark() { call.resolve() }
+                self?.tcpReceive(c)
+            case .failed(let e):
+                if answered.mark() { call.reject("tcp falhou: \(e)") } else { self?.tcpEnded(c) }
+            case .cancelled:
+                if answered.mark() { call.reject("tcp cancelado") }
+            default: break
+            }
+        }
+        tcp = c
+        c.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 5) {
+            if answered.mark() { c.cancel(); call.reject("tcp: tempo esgotado") }
+        }
+    }
+
+    /** A WING também envia dados pelo TCP: lemos e descartamos. */
+    private func tcpReceive(_ c: NWConnection) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] _, _, isComplete, error in
+            if isComplete || error != nil { self?.tcpEnded(c); return }
+            self?.tcpReceive(c)
+        }
+    }
+
+    private func tcpEnded(_ c: NWConnection) {
+        guard tcp === c else { return }
+        tcp = nil
+        c.cancel()
+        notifyListeners("tcpClosed", data: [:])
+    }
+
+    @objc func tcpSend(_ call: CAPPluginCall) {
+        guard let c = tcp, let b64 = call.getString("data"), let bytes = Data(base64Encoded: b64) else {
+            call.reject("tcp fechado"); return
+        }
+        c.send(content: bytes, completion: .contentProcessed { _ in })
+        call.resolve()
+    }
+
+    @objc func tcpClose(_ call: CAPPluginCall) {
+        tcp?.cancel()
+        tcp = nil
+        call.resolve()
+    }
+
     private func closeSocket() {
         source?.cancel() // o cancelHandler fecha o descritor
         source = nil
         fd = -1
+    }
+}
+
+/// Garante que a promise do tcpConnect seja respondida uma única vez.
+private final class Answered {
+    private var done = false
+    private let lock = NSLock()
+    func mark() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
     }
 }
