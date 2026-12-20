@@ -58,7 +58,7 @@ test('OSC ida e volta + leitura do formato ",sff" da WING', () => {
 test('isolamento do PA', () => {
   assert.doesNotThrow(() => assertWritable(P.sendLvl('ch', 1, 1)));
   assert.doesNotThrow(() => assertWritable(P.busMute(16)));
-  for (const bad of ['/main/1/fdr', '/mtx/1/fdr', '/ch/1/in/set/g', '/ch/1/fdr', P.busTrim(1), '/io/in/A/1/g', P.sendMode('ch', 1, 1)]) {
+  for (const bad of ['/main/1/fdr', '/mtx/1/fdr', '/ch/1/in/set/g', '/ch/1/fdr', P.busTrim(1), '/io/in/A/1/g', '/ch/1/send/1/pon', '/main/1/mode']) {
     assert.throws(() => assertWritable(bad), UnsafeWriteError, bad);
   }
 });
@@ -231,4 +231,23 @@ test('padrão (medidores reais desligados): porta UDP livre e nenhuma conexão T
   assert.equal(tcpHits, 0);
   await e.disconnect();
   server.close();
+});
+
+test('PRE/POST do envio pode ser trocado (só PRE ou POST, só no bus selecionado)', async () => {
+  const { e, wait } = harness(null);
+  e.post({ t: 'hello' });
+  e.post({ t: 'connect', sim: true });
+  await wait((m) => m.t === 'status' && m.link === 'online');
+  e.post({ t: 'select', bus: 1 });
+  await wait((m) => m.t === 'busState');
+  e.post({ t: 'send', bus: 1, src: 'ch.23', field: 'mode', v: 'POST' });
+  await sleep(60);
+  assert.equal(e.t.sim.values.get(P.sendMode('ch', 23, 1)), 'POST');
+  e.post({ t: 'send', bus: 1, src: 'ch.23', field: 'mode', v: 'PRE' });
+  await sleep(60);
+  assert.equal(e.t.sim.values.get(P.sendMode('ch', 23, 1)), 'PRE');
+  e.post({ t: 'send', bus: 1, src: 'ch.23', field: 'mode', v: 'GRP' });
+  await wait((m) => m.t === 'err' && /Modo/.test(m.msg));
+  assert.throws(() => assertWritable('/main/1/mode'));
+  await e.disconnect();
 });

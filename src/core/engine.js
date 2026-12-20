@@ -206,7 +206,8 @@ export class Engine {
         const bus = this.requireBus(m.bus);
         const src = parseSrcId(String(m.src));
         if (!src) throw new Error('Canal inválido');
-        const path = { lvl: P.sendLvl, on: P.sendOn, pan: P.sendPan }[m.field]?.(src.kind, src.idx, bus);
+        const path = { lvl: P.sendLvl, on: P.sendOn, pan: P.sendPan, mode: P.sendMode }[m.field]?.(src.kind, src.idx, bus);
+        if (m.field === 'mode' && !['PRE', 'POST'].includes(String(m.v))) throw new Error('Modo inválido (use PRE ou POST)');
         if (!path) throw new Error('Campo inválido');
         this.write(path, m.v);
         return;
@@ -282,7 +283,8 @@ export class Engine {
   write(path, v) {
     const d = assertWritable(path); // ISOLAMENTO DO PA: lança se não for envio/master do bus
     let arg;
-    if (d.type === 'i') arg = { type: 'i', value: v === true || (v !== false && Number(v) !== 0) ? 1 : 0 };
+    if (d.type === 's') arg = { type: 's', value: String(v) };
+    else if (d.type === 'i') arg = { type: 'i', value: v === true || (v !== false && Number(v) !== 0) ? 1 : 0 };
     else {
       const n = Number(v);
       if (!Number.isFinite(n)) throw new Error('Valor inválido');

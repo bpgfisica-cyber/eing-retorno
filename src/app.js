@@ -354,7 +354,7 @@ function makeStrip(id, { me = false } = {}) {
   const num = h('div', { class: 'num' }, srcLabel(src));
   const star = h('button', { class: 'star', 'aria-label': 'Meu canal', onclick: () => toggleMe(id) }, '★');
   const head = h('div', { class: 'head' }, num, name, star);
-  const badge = h('span', { class: 'badge' });
+  const badge = h('button', { class: 'badge', onclick: () => toggleSendMode(id) });
   const badges = h('div', { class: 'badges' }, badge);
   const stereo = !!S.master && !S.master.mono;
   const pan = stereo ? makePan(id) : null;
@@ -667,6 +667,23 @@ let toastT = 0;
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600);
+}
+
+// ---------------------------------------------------------------- PRE/POST do envio
+async function toggleSendMode(id) {
+  const st = S.sends[id]; if (!st || !S.master) return;
+  const cur = String(st.mode || 'POST').toUpperCase().startsWith('PRE') ? 'PRE' : 'POST';
+  const next = cur === 'PRE' ? 'POST' : 'PRE';
+  const name = S.sources.get(id)?.name || id;
+  const ok = await confirmBox(`${name} → B${S.master.idx}: mudar para ${next}?`,
+    next === 'PRE'
+      ? 'PRE: o seu retorno fica independente do fader do PA (o técnico pode baixar o canal no PA sem mudar o seu fone). Só este envio é alterado.'
+      : 'POST: o seu retorno passa a acompanhar o fader do PA. Só este envio é alterado.',
+    `Mudar para ${next}`);
+  if (!ok) return;
+  st.mode = next;
+  send({ t: 'send', bus: S.bus, src: id, field: 'mode', v: next });
+  strips.get(id)?.refresh();
 }
 
 // ---------------------------------------------------------------- cores (só neste aparelho)

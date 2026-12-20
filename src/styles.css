@@ -136,6 +136,7 @@ input { font: inherit; }
 .head .star { position: absolute; top: 0; right: 0; width: 26px; height: 24px; font-size: 13px; color: #555; }
 .head .star.on { color: var(--me); }
 .badges { display: flex; justify-content: center; gap: 3px; min-height: 14px; }
+button.badge { cursor: pointer; min-height: 18px; }
 .badge { font-size: 9px; font-weight: 800; padding: 1px 4px; border-radius: 3px; background: #262b35; color: var(--dim); letter-spacing: .04em; }
 .badge.pre { background: #13324f; color: #8cc8ff; }
 .badge.hot { background: var(--me); color: #1d1200; }

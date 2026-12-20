@@ -63,7 +63,7 @@ export const NODES = (() => {
       m.set(P.sendLvl(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'lvl', type: 'f', writable: true });
       m.set(P.sendOn(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'on', type: 'i', writable: true });
       m.set(P.sendPan(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'pan', type: 'f', writable: true });
-      m.set(P.sendMode(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'mode', type: 's', writable: false });
+      m.set(P.sendMode(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'mode', type: 's', writable: true });
     }
   }
   for (let b = 1; b <= NUM_BUS; b++) {
@@ -86,7 +86,7 @@ export const NODES = (() => {
 // lança erro antes de chegar ao socket.
 // ---------------------------------------------------------------------------
 const WRITE_ALLOW = [
-  /^\/(ch|aux)\/\d{1,2}\/send\/\d{1,2}\/(lvl|on|pan)$/,
+  /^\/(ch|aux)\/\d{1,2}\/send\/\d{1,2}\/(lvl|on|pan|mode)$/,
   /^\/bus\/\d{1,2}\/(fdr|mute)$/,
 ];
 const WRITE_DENY = [/^\/main\//, /^\/mtx\//, /\/gain\b/, /\/in\/set\/(g|trim)/, /^\/io\//, /\/route/i, /^\/cfg\//];
