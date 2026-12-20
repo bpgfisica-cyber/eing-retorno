@@ -482,6 +482,7 @@ function renderLock() {
 }
 
 // ---------------------------------------------------------------- tela de conexão
+let ipPrefilled = false;
 function renderConnect() {
   const [, txt] = linkInfo();
   const c = S.console;
@@ -502,7 +503,8 @@ function renderConnect() {
   $('#noNet').hidden = S.hasNetwork !== false;
   $('#discoverBtn').disabled = $('#ipBtn').disabled = S.hasNetwork === false;
   $('#disconnectBtn').hidden = S.link === 'idle';
-  if (!$('#ipInput').value && S.host && !S.mock) $('#ipInput').value = S.host;
+  // Preenche o IP da última mesa só UMA vez (não reescreve enquanto a pessoa digita).
+  if (!ipPrefilled && S.host && !S.mock && !$('#ipInput').value) { $('#ipInput').value = S.host; ipPrefilled = true; }
 }
 function renderConsoles(list) {
   $('#consoleList').replaceChildren(...(list.length ? list : [null]).map((c) => c
