@@ -206,34 +206,48 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
     cap.style.bottom = `calc(${p} * (100% - 34px))`;
     readout.textContent = display(get());
   };
+  // O fader só "pega" depois de um movimento VERTICAL. Arrastar para o lado rola a lista de canais
+  // (touch-action: pan-x no CSS), e se a rolagem começar o fader volta ao valor original.
   el.addEventListener('pointerdown', (e) => {
     if (drag) return;
-    e.preventDefault();
-    el.setPointerCapture(e.pointerId);
     wakeUp();
-    drag = { id: e.pointerId, y: e.clientY, p: toPos(get()), hgt: Math.max(40, el.clientHeight - 34) };
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, y: e.clientY, p: toPos(get()), start: get(), hgt: Math.max(40, el.clientHeight - 34), active: false };
+  });
+  const activate = (e) => {
+    drag.active = true;
+    drag.y = e.clientY; // começa do ponto atual: sem salto
+    try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     el.classList.add('active');
     touch(key());
     el.dispatchEvent(new CustomEvent('fstart'));
-  });
+  };
   el.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.active) {
+      const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
+      if (dy > 6 && dy > dx) activate(e);
+      else if (dx > 10) { drag = null; return; } // gesto lateral: é rolagem
+      else return;
+    }
     // Movimento RELATIVO: tocar no fader nunca faz o volume pular.
     const sens = S.fine ? 0.2 : 1;
     const p = clamp(drag.p + ((drag.y - e.clientY) / drag.hgt) * sens, 0, 1);
     set(fromPos(p));
     render();
   });
-  const end = (e) => {
+  const end = (e, cancelled = false) => {
     if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
     drag = null;
+    if (!d.active) return;
+    if (cancelled && Math.abs(get() - d.start) > 0.05) { set(d.start); render(); } // virou rolagem: desfaz
     el.classList.remove('active');
     release(key());
     el.dispatchEvent(new CustomEvent('fend'));
   };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-  el.addEventListener('lostpointercapture', end);
+  el.addEventListener('pointerup', (e) => end(e));
+  el.addEventListener('pointercancel', (e) => end(e, true));
+  el.addEventListener('lostpointercapture', (e) => end(e));
   return { el, readout, render, meterLv };
 }
 
@@ -745,6 +759,14 @@ $('#fineBtn').onclick = () => {
   toast(S.fine ? 'Ajuste fino: movimentos 5× mais precisos' : 'Ajuste normal');
 };
 $('#presetBtn').onclick = openPresets;
+// Páginas de canais: pula uma tela inteira para o lado.
+function pageStrips(dir) {
+  const box = $('#strips');
+  const stripW = box.querySelector('.strip')?.offsetWidth || 74;
+  box.scrollBy({ left: dir * Math.max(stripW, box.clientWidth - stripW * 1.5), behavior: 'smooth' });
+}
+$('#pgL').onclick = () => pageStrips(-1);
+$('#pgR').onclick = () => pageStrips(1);
 $('#lockBtn').onclick = onLockBtn;
 $('#discoverBtn').onclick = () => { send({ t: 'discover' }); $('#consoleList').replaceChildren(h('li', {}, h('span', {}, 'Procurando…'))); };
 $('#ipBtn').onclick = () => connectConsole($('#ipInput').value.trim());

@@ -99,6 +99,10 @@ input { font: inherit; }
 
 /* ---------- mesa ---------- */
 #mixer { display: flex; flex-direction: column; }
+.tabrow { display: flex; align-items: center; border-bottom: 1px solid var(--line); flex: none; }
+.tabrow .tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.pager { display: flex; gap: 4px; padding: 0 6px; flex: none; }
+.pager .tool { min-width: 44px; height: 32px; font-size: 22px; line-height: 1; padding: 0; }
 .tabs {
   display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; flex: none; border-bottom: 1px solid var(--line);
   scrollbar-width: none; touch-action: pan-x;
@@ -114,7 +118,7 @@ input { font: inherit; }
 .desk { flex: 1; min-height: 0; display: flex; padding-bottom: var(--safe-b); }
 .strips {
   flex: 1; min-width: 0; display: flex; gap: 4px; padding: 6px; overflow-x: auto; overflow-y: hidden;
-  touch-action: pan-x; scroll-snap-type: x proximity; scrollbar-width: thin;
+  touch-action: pan-x; scrollbar-width: thin; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
 }
 .empty { margin: auto; color: var(--dim); text-align: center; padding: 20px; font-size: 13px; }
 
@@ -144,7 +148,7 @@ input { font: inherit; }
 .pan .lbl { position: absolute; inset: 0; z-index: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--dim); pointer-events: none; }
 
 /* fader */
-.fader { position: relative; flex: 1; min-height: 120px; margin: 2px 8px 0; touch-action: none; cursor: ns-resize; }
+.fader { position: relative; flex: 1; min-height: 120px; margin: 2px 8px 0; touch-action: pan-x; cursor: ns-resize; }
 .fader .track { position: absolute; left: 50%; top: 17px; bottom: 17px; width: 8px; margin-left: -4px; border-radius: 4px; background: #050608; border: 1px solid #262a33; overflow: hidden; }
 .fader .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, color-mix(in srgb, var(--c, var(--on)) 45%, #000), var(--c, var(--on))); }
 .fader .ticks { position: absolute; inset: 17px 0; pointer-events: none; }
