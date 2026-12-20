@@ -511,7 +511,14 @@ function renderConsoles(list) {
       ? 'No iPhone/iPad a busca automática pode ser bloqueada pelo sistema. Digite o IP da WING (Setup → Network na mesa).'
       : 'Nenhuma WING respondeu. Confira se está no Wi-Fi do roteador da mesa ou use o IP manual.'))));
 }
-function connectConsole(ip) { send({ t: 'connect', ip }); toast(`Conectando em ${ip}…`); }
+/** Aceita "192,168,1,62", espaços e ponto final extra (teclados em português). */
+function cleanIp(v) { return String(v || '').trim().replace(/[,;\s]+/g, '.').replace(/\.+/g, '.').replace(/^\.|\.$/g, ''); }
+function connectConsole(ip) {
+  ip = cleanIp(ip);
+  $('#ipInput').value = ip;
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) { toast(`IP incompleto: "${ip}". Use 4 números, ex.: 192.168.1.62`); return; }
+  send({ t: 'connect', ip }); toast(`Conectando em ${ip}…`);
+}
 
 function showView(v) {
   S.view = v;
@@ -670,7 +677,8 @@ $('#discoverBtn').onclick = () => { send({ t: 'discover' }); $('#consoleList').r
 $('#ipBtn').onclick = () => connectConsole($('#ipInput').value.trim());
 $('#simBtn').onclick = () => { send({ t: 'connect', sim: true }); };
 $('#diagBtn').onclick = () => {
-  const ip = $('#ipInput').value.trim();
+  const ip = cleanIp($('#ipInput').value);
+  $('#ipInput').value = ip;
   toast(ip ? `Testando ${ip}… (3 s)` : 'Testando a rede… (3 s) — dica: digite o IP da mesa antes');
   send({ t: 'diag', ip });
 };
