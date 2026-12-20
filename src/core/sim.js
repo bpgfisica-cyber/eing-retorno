@@ -40,8 +40,11 @@ export class WingSim {
     const rnd = seeded(42);
     for (const s of allSources()) {
       const name = s.kind === 'ch' ? CH_NAMES[s.idx - 1] : AUX_NAMES[s.idx - 1];
-      this.values.set(P.srcName(s.kind, s.idx), name);
-      this.values.set(P.srcCol(s.kind, s.idx), s.kind === 'ch' ? CH_COLORS[s.idx - 1] : 7);
+      // Como na mesa real: o nome próprio do canal fica vazio e o nome exibido vem da fonte ($name).
+      this.values.set(P.srcName(s.kind, s.idx), '');
+      this.values.set(P.srcDName(s.kind, s.idx), name);
+      this.values.set(P.srcCol(s.kind, s.idx), 0);
+      this.values.set(P.srcDCol(s.kind, s.idx), s.kind === 'ch' ? CH_COLORS[s.idx - 1] : 7);
       const unused = s.kind === 'ch' && s.idx >= 37;
       for (let b = 1; b <= NUM_BUS; b++) {
         const r = rnd();

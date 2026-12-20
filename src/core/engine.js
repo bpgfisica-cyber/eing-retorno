@@ -86,6 +86,9 @@ class Store {
       const s = this.sources.get(d.src);
       const f = d.kind === 'srcName' ? 'name' : 'color';
       const nv = f === 'name' ? String(v) : Number(v);
+      // Nome vazio no próprio canal = herda da fonte: mantém o nome que veio de /$name.
+      if (f === 'name' && !nv.trim()) return null;
+      if (f === 'color' && !nv) return null;
       if (s[f] === nv) return null;
       s[f] = nv;
       return ['src', s.id, f, nv];

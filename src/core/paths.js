@@ -11,6 +11,9 @@ export const NUM_BUS = 16;
 export const P = {
   srcName: (k, i) => `/${k}/${i}/name`,
   srcCol: (k, i) => `/${k}/${i}/col`,
+  // Nome/cor como aparecem na mesa: herdam da fonte (entrada) ligada ao canal. Somente leitura.
+  srcDName: (k, i) => `/${k}/${i}/$name`,
+  srcDCol: (k, i) => `/${k}/${i}/$col`,
   sendLvl: (k, i, b) => `/${k}/${i}/send/${b}/lvl`,
   sendOn: (k, i, b) => `/${k}/${i}/send/${b}/on`,
   sendPan: (k, i, b) => `/${k}/${i}/send/${b}/pan`,
@@ -54,6 +57,8 @@ export const NODES = (() => {
   for (const s of allSources()) {
     m.set(P.srcName(s.kind, s.idx), { kind: 'srcName', src: s.id, type: 's', writable: false });
     m.set(P.srcCol(s.kind, s.idx), { kind: 'srcCol', src: s.id, type: 'i', writable: false });
+    m.set(P.srcDName(s.kind, s.idx), { kind: 'srcName', src: s.id, type: 's', writable: false });
+    m.set(P.srcDCol(s.kind, s.idx), { kind: 'srcCol', src: s.id, type: 'i', writable: false });
     for (let b = 1; b <= NUM_BUS; b++) {
       m.set(P.sendLvl(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'lvl', type: 'f', writable: true });
       m.set(P.sendOn(s.kind, s.idx, b), { kind: 'send', src: s.id, bus: b, field: 'on', type: 'i', writable: true });
