@@ -772,6 +772,7 @@ function showDiag(r) {
     mismatch ? h('p', { style: 'color:var(--me)' }, mismatch) : '',
     h('p', {}, `IP testado: ${r.ip || '(nenhum — digite o IP da mesa)'}`),
     h('p', {}, `Rede do aparelho: ${nets.join(', ') || 'desconhecida (Wi-Fi desligado?)'}`),
+    r.net ? h('p', {}, `Rede usada pelo app: ${r.net.network}${r.net.wifiFound ? '' : ' (Wi-Fi não encontrado!)'}`) : '',
     h('p', {}, `Respostas — descoberta: ${r.discovery.length} · OSC: ${r.osc.length} · outras: ${r.others.length}`),
     ...r.discovery.map(line), ...r.osc.slice(0, 6).map(line), ...r.others.slice(0, 3).map(line),
     r.meters ? h('p', {}, `Medidores: ${r.meters.state} · porta ${r.meters.port}${r.meters.error ? ` · erro: ${r.meters.error}` : ''}`) : '',

@@ -460,6 +460,7 @@ export class Engine {
     try {
       if (!wasOpen) await this.openReal();
       r.phoneNets = t.broadcastAddresses?.() || [];
+      r.net = (await t.netInfo?.()) || null;
       await t.setBroadcast?.(true);
       const probe = textBytes('WING?');
       const targets = [...new Set([ip, ...r.phoneNets, '255.255.255.255'].filter(Boolean))];

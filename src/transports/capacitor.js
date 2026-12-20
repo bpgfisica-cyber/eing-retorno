@@ -42,6 +42,7 @@ export function capacitorTransport() {
       await Udp.tcpConnect({ host, port });
     },
     tcpSend(bytes) { Udp.tcpSend({ data: b64enc(bytes) }).catch(() => onTcpClosed?.()); },
+    async netInfo() { try { return await Udp.netInfo(); } catch { return null; } },
     async tcpClose() { try { await Udp.tcpClose(); } catch { /* ignore */ } },
   };
 }

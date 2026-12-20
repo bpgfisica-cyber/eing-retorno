@@ -1,6 +1,9 @@
 package com.wingretorno.udp;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.util.Base64;
 import android.view.WindowManager;
@@ -36,6 +39,29 @@ public class WingUdpPlugin extends Plugin {
     private Thread receiver;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private WifiManager.MulticastLock multicastLock;
+    private String boundTo = "padrão";
+
+    /**
+     * Rede Wi-Fi (ou cabo). Quando o Wi-Fi não tem internet (roteador da mesa), o Android
+     * manda o tráfego dos apps pelos dados móveis. Prendendo os sockets ao Wi-Fi, a mesa é
+     * sempre alcançada, com ou sem 4G/5G ligado.
+     */
+    private Network localNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            Network eth = null;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null) continue;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return n;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) eth = n;
+            }
+            return eth;
+        } catch (Exception e) {
+            return null;
+        }
+    }
     // TCP (protocolo nativo da WING, porta 2222) — usado para pedir os medidores
     private Socket tcp;
     private final ExecutorService tcpSender = Executors.newSingleThreadExecutor();
@@ -48,11 +74,17 @@ public class WingUdpPlugin extends Plugin {
             DatagramSocket s = new DatagramSocket(null);
             s.setReuseAddress(true);
             s.bind(new InetSocketAddress(port));
+            Network net = localNetwork();
+            boundTo = "padrão";
+            if (net != null) {
+                try { net.bindSocket(s); boundTo = "wifi"; } catch (Exception e) { boundTo = "padrão (" + e.getMessage() + ")"; }
+            }
             socket = s;
             startReceiver(s);
             acquireMulticastLock();
             JSObject ret = new JSObject();
             ret.put("port", s.getLocalPort());
+            ret.put("network", boundTo);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("bind falhou: " + e.getMessage());
@@ -129,6 +161,14 @@ public class WingUdpPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void netInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("network", boundTo);
+        ret.put("wifiFound", localNetwork() != null);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void close(PluginCall call) {
         closeSocket();
         call.resolve();
@@ -153,7 +193,8 @@ public class WingUdpPlugin extends Plugin {
         new Thread(() -> {
             try {
                 closeTcp();
-                Socket s = new Socket();
+                Network net = localNetwork();
+                Socket s = net != null ? net.getSocketFactory().createSocket() : new Socket();
                 s.setTcpNoDelay(true);
                 s.connect(new InetSocketAddress(host, port), timeout);
                 tcp = s;
