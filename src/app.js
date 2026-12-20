@@ -203,7 +203,7 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
   const render = () => {
     const p = toPos(get());
     fill.style.height = `${p * 100}%`;
-    cap.style.bottom = `calc(${p} * (100% - 34px))`;
+    cap.style.bottom = `calc(${p} * (100% - var(--cap, 34px)))`;
     readout.textContent = display(get());
   };
   // O fader só "pega" com movimento claramente VERTICAL. Gesto lateral ou diagonal é rolagem
@@ -211,7 +211,7 @@ function makeFader({ get, set, key, display = fmtDb, toPos = dbToPos, fromPos = 
   el.addEventListener('pointerdown', (e) => {
     if (drag) return;
     wakeUp();
-    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, y: e.clientY, p: toPos(get()), start: get(), hgt: Math.max(40, el.clientHeight - 34), active: false };
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, y: e.clientY, p: toPos(get()), start: get(), hgt: Math.max(40, el.clientHeight - (cap.offsetHeight || 34)), active: false };
   });
   const activate = (e) => {
     drag.active = true;
